@@ -45,7 +45,7 @@ export function RootNavigator() {
 
   return (
     <NavigationContainer theme={navigationTheme}>
-      <StatusBar style={user ? 'dark' : 'dark'} />
+      <StatusBar style="dark" />
       {user ? <MainNavigator /> : <AuthNavigator />}
     </NavigationContainer>
   );

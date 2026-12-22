@@ -40,7 +40,8 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "test": "jest",
-    "test:watch": "jest --watch"
+    "test:watch": "jest --watch",
+    "generate:assets": "node scripts/generate-assets.js"
   },
   "jest": {
     "preset": "jest-expo",
