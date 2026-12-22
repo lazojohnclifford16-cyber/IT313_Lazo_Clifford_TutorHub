@@ -154,22 +154,33 @@ EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your-publishable-key
 ## 6. Supabase setup
 
 1. Create a project at supabase.com.
-2. Open **SQL Editor**, paste the whole of `supabase/schema.sql`, and run it.
-   The script is idempotent and creates tables, indexes, triggers, RLS policies and the
-   eight sample sessions (scheduled relative to `now()`).
-3. In **Project Settings → API**, copy the Project URL and the publishable/anon key into `.env`.
-4. Authentication → Providers → Email: for classroom demos you can turn **off**
+2. Open **SQL Editor** (left menu) → **New query** → paste the whole of
+   `supabase/schema.sql` → click **Run**. The script is idempotent and creates:
+   tables, indexes, triggers, RLS policies, the `book_session` and `check_in_booking`
+   functions, the public `avatars` Storage bucket with owner-only write policies, and the
+   eight sample sessions (scheduled relative to today in Philippine time).
+   If an older version of this schema was already applied to the project, drop the old
+   tables first (`drop table if exists public.bookings, public.tutoring_sessions, public.profiles cascade;`)
+   and run the new file.
+3. In **Project Settings → API Keys**, copy the Project URL and the **publishable** key
+   into `.env` as `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
+   Never put the secret/service role key in `.env`.
+4. Authentication → Sign In / Providers → Email: for classroom demos you can turn **off**
    "Confirm email" so students can log in right after registering. If it stays on, the app
    tells the user to confirm the email first and then log in.
-5. Restart the app. The Login screen will no longer show the demo banner.
+5. Storage check: the SQL script creates the public `avatars` bucket. In **Storage** you
+   should see it with a 2 MB limit and JPEG/PNG/WebP files allowed. Only signed-in users
+   can write inside their own folder (`avatars/<user_id>/...`).
+6. Restart the app (`npx expo start -c` clears the cached environment). The Login screen
+   will no longer show the demo banner.
 
 ### Tables
 
 | Table | Purpose | Privacy |
 | --- | --- | --- |
-| `profiles` | One private profile per auth user (name, student number, program, year level, avatar) | Owner only (`auth.uid() = id`) |
+| `profiles` | One private profile per auth user (`student_id`, `full_name`, `email`, `course`, `year_level`, `avatar_url`) | Owner only (`auth.uid() = id`) |
 | `tutoring_sessions` | Tutoring sessions catalog | Read by signed-in students; changed only by the owning tutor (`tutor_id = auth.uid()`) |
-| `bookings` | Session bookings made by students | Owner only (`auth.uid() = user_id`) |
+| `bookings` | Session bookings made by students (`user_id`, `session_id`, `student_id`, `topic`, `status`, `checked_in_at`) | Owner only (`auth.uid() = user_id`) |
 
 ### Security and integrity in `schema.sql`
 - **Row Level Security is enabled on all three tables.** Policies are restricted to the
@@ -186,7 +197,19 @@ EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your-publishable-key
 - Trigger `handle_new_user` creates the private profile row automatically after sign-up
   from the metadata sent by the app.
 - `set_updated_at` trigger keeps `updated_at` current on all tables.
-- Indexes on schedule start, category, bookings by user, session and status.
+- `book_session(p_session_id, p_student_id, p_topic)` RPC checks validation, session end
+  time, duplicate booking, schedule conflict and seat availability in one transaction.
+  It locks the session row (`FOR UPDATE`), so two students cannot take the same last seat.
+- `check_in_booking(p_booking_id, p_latitude, p_longitude)` RPC checks ownership, booking
+  status and booking time, computes the Haversine distance in SQL, rejects check-ins
+  farther than 200 m, and records `checked_in_at` only when it succeeds.
+- `tutoring_sessions` stores `schedule_date`, `start_time`, `end_time` and generates
+  `schedule_start`/`schedule_end` (Asia/Manila); `available_slots` is generated from
+  `capacity - enrolled`.
+- Storage bucket `avatars`: public read, writes allowed only inside the owner's folder
+  (`(storage.foldername(name))[1] = auth.uid()::text`).
+- `set_updated_at` trigger keeps `updated_at` current on all tables.
+- Indexes on schedule date/start, category, bookings by user, session and status.
 
 ---
 
@@ -200,9 +223,17 @@ EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your-publishable-key
   are small helpers used by the screens.
 - **`src/utils/distance.ts`** – `haversineDistanceMeters` computes the great-circle
   distance; `isWithinCheckInRadius` compares it with `CHECK_IN_RADIUS_METERS = 200`.
-- **`src/services/bookingService.ts`** – validates in this order: session exists, no
-  duplicate confirmed booking, no schedule conflict, not full; then inserts and returns the
-  booking with its joined session. The same order exists in the local demo store.
+- **`src/services/bookingService.ts`** – in Supabase mode, booking calls the
+  `book_session` RPC and check-in calls the `check_in_booking` RPC. The database checks
+  duplicates, schedule conflicts, seat availability and the 200 m check-in radius, then
+  returns the saved booking. The app reports success only after that database response.
+  Demo mode keeps the same rules in `localStore.ts`.
+- **`src/services/profileService.ts`** – loads/updates the private profile and uploads new
+  profile photos (base64 from Expo Image Picker) to the `avatars` Storage bucket under
+  `<user_id>/avatar-<time>.jpg`, then stores the public URL in `profiles.avatar_url`.
+- **`src/services/supabase.ts`** – loads the React Native URL polyfill, reads the two
+  `EXPO_PUBLIC_*` variables, rejects placeholder or secret keys, creates the client with
+  AsyncStorage session persistence and automatic token refresh.
 - **`src/hooks/useBookings.ts`** – mutations update the cached bookings list immediately
   and invalidate `bookings` and `sessions`, so My Bookings, seat counts and Session Details
   update without manual refresh.
@@ -237,19 +268,20 @@ npm test             # Jest: unit + component tests
 npx expo export --platform web   # production bundle check
 ```
 
-Verified on this project (2026-12-22):
+Verified on this project (2026-12-22, after the Supabase integration update):
 - `npx tsc --noEmit` → exit code 0, no errors.
-- `npm test` → **6 test suites passed, 48 tests passed**
-  (`validation`, `scheduleConflict`, `distance`, `sessionService/filterSessions`,
-  `SessionCard`, `LoginScreen`).
+- `npm test` → **9 test suites passed, 59 tests passed**
+  (`validation`, `scheduleConflict`, `distance`, `base64`, `supabaseConfig`,
+  `bookingService` RPC error mapping, `sessionService/filterSessions`, `SessionCard`,
+  `LoginScreen`).
 - `npx expo export --platform web` → bundle exported successfully.
 - Web demo run: Login → Register → Sessions (8 sessions) → Session Details → Book Session
   (validation error shown, then booking succeeds) → My Bookings (Confirmed) → Session
   Details (shows booking, seat count 7/12, "Check in" shows the permission-denied message
   when location access is unavailable) → Profile.
-- **Not verified yet:** live Supabase operations (no credentials provided at build time),
-  camera/gallery/location/notifications on a real device, and the EAS APK build
-  (needs the owner's Expo account).
+- **Not verified yet:** live Supabase operations (SQL script, auth, RLS, RPCs, Storage)
+  because the publishable key was not supplied; camera/gallery/location/notifications on a
+  real device; and the EAS APK build (needs the owner's Expo account).
 
 ---
 
@@ -345,11 +377,13 @@ Before pushing, confirm `.env` is not tracked: `git status --ignored` should lis
 
 ## 13. Known limitations
 
-- Live Supabase features (auth, RLS policies, triggers) are written but were not executed
-  against a live project because no credentials were supplied.
+- Live Supabase features (auth, RLS policies, triggers, RPCs, Storage upload) are written
+  but were not executed against the live project because the publishable key was not
+  supplied. The app stays in demo mode until `.env` has the real publishable key.
 - Camera, gallery, GPS and notification delivery cannot be fully tested in the web preview;
   they need a phone (Expo Go supports local notifications and these modules).
 - Sample session coordinates use a sample campus area near Manila. Update the latitude and
   longitude values in `sampleSessions.ts` and `schema.sql` if your campus is elsewhere.
-- Avatar photos are saved as a base64 data URL in `profiles.avatar_url`. For production,
-  use a Supabase Storage bucket with owner-only policies instead.
+- In demo mode only, avatar photos are saved as a base64 data URL on the device. In
+  Supabase mode, photos are uploaded to the `avatars` Storage bucket and only the public
+  URL is saved in `profiles.avatar_url`.
