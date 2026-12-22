@@ -122,6 +122,40 @@ export function validateBookingForm(
   return errors;
 }
 
+export interface ProfileFormValues {
+  fullName: string;
+  studentNumber: string;
+  program: string;
+  yearLevel: string;
+}
+
+export function validateProfileForm(values: ProfileFormValues): FormErrors<ProfileFormValues> {
+  const errors: FormErrors<ProfileFormValues> = {};
+  const fullName = values.fullName.trim();
+  const studentNumber = values.studentNumber.trim();
+  const program = values.program.trim();
+  const yearLevel = values.yearLevel.trim();
+
+  if (fullName.length < 3) {
+    errors.fullName = 'Enter your full name (at least 3 characters).';
+  }
+  if (!studentNumber) {
+    errors.studentNumber = 'Student ID number is required.';
+  } else if (!STUDENT_NUMBER_PATTERN.test(studentNumber)) {
+    errors.studentNumber = 'Use 5 to 20 letters, numbers or hyphens (example: 2024-00123).';
+  }
+  if (program.length < 2) {
+    errors.program = 'Program is required (example: BS Computer Science).';
+  }
+  const yearNumber = Number(yearLevel);
+  if (!yearLevel) {
+    errors.yearLevel = 'Year level is required.';
+  } else if (!Number.isInteger(yearNumber) || yearNumber < 1 || yearNumber > 6) {
+    errors.yearLevel = 'Year level must be a whole number from 1 to 6.';
+  }
+  return errors;
+}
+
 export function hasErrors<T>(errors: FormErrors<T>): boolean {
   return Object.values(errors).some(Boolean);
 }
