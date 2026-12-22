@@ -4,6 +4,7 @@ import {
   checkInBooking,
   createBooking,
   listBookings,
+  type CheckInInput,
 } from '../services/bookingService';
 import type { Booking, CreateBookingInput } from '../types';
 import { sessionKeys } from './useSessions';
@@ -57,10 +58,10 @@ export function useCancelBooking() {
 export function useCheckInBooking() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ bookingId, userId }: { bookingId: string; userId: string }) =>
-      checkInBooking(bookingId, userId),
+    mutationFn: (input: CheckInInput) => checkInBooking(input),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: bookingKeys.all });
+      queryClient.invalidateQueries({ queryKey: sessionKeys.all });
     },
   });
 }

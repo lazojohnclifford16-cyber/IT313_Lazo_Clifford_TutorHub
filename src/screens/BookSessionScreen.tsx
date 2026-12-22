@@ -59,12 +59,12 @@ export function BookSessionScreen({ route, navigation }: Props) {
 
   // Prefill the student ID once from the saved profile; the student can still edit it.
   useEffect(() => {
-    const saved = profileQuery.data?.student_number;
+    const saved = profileQuery.data?.student_id;
     if (!prefilled && saved) {
       setStudentNumber(saved);
       setPrefilled(true);
     }
-  }, [profileQuery.data?.student_number, prefilled]);
+  }, [profileQuery.data?.student_id, prefilled]);
 
   const bookings = useMemo(() => bookingsQuery.data ?? [], [bookingsQuery.data]);
   const session = sessionQuery.data;
@@ -128,7 +128,7 @@ export function BookSessionScreen({ route, navigation }: Props) {
         const reminder = await scheduleSessionReminder({
           sessionId: session.id,
           sessionTitle: session.title,
-          locationName: session.location_name,
+          locationName: session.location,
           room: session.room,
           scheduleStart: session.schedule_start,
         });
@@ -170,7 +170,7 @@ export function BookSessionScreen({ route, navigation }: Props) {
             <View style={styles.metaRow}>
               <Ionicons name="location-outline" size={15} color={colors.primary} />
               <Text style={styles.metaText}>
-                {session.location_name} · {session.room}
+                {session.location} · {session.room}
               </Text>
             </View>
             <View style={styles.metaRow}>

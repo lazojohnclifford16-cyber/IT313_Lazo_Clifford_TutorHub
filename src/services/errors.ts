@@ -8,6 +8,9 @@ export type ServiceErrorCode =
   | 'SESSION_FULL'
   | 'SESSION_ENDED'
   | 'INVALID_STATUS'
+  | 'TOO_FAR'
+  | 'NOT_AUTHENTICATED'
+  | 'VALIDATION'
   | 'NOT_FOUND'
   | 'NOT_CONFIGURED'
   | 'UNKNOWN';

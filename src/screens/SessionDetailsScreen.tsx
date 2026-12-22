@@ -124,12 +124,18 @@ export function SessionDetailsScreen({ route, navigation }: Props) {
       if (distance > CHECK_IN_RADIUS_METERS) {
         setCheckInFeedback({
           tone: 'error',
-          text: `You are ${formatDistance(distance)} away from ${session.location_name} · ${session.room}. You must be within ${CHECK_IN_RADIUS_METERS} m to check in.`,
+          text: `You are ${formatDistance(distance)} away from ${session.location} · ${session.room}. You must be within ${CHECK_IN_RADIUS_METERS} m to check in.`,
         });
         return;
       }
 
-      const updated = await checkInMutation.mutateAsync({ bookingId: booking.id, userId });
+      // The database checks the 200 m radius again and records the check-in.
+      const updated = await checkInMutation.mutateAsync({
+        bookingId: booking.id,
+        userId,
+        latitude: coords.latitude,
+        longitude: coords.longitude,
+      });
       setCheckInFeedback({
         tone: 'success',
         text: `Checked in at ${formatTime(updated.checked_in_at ?? new Date().toISOString())}. You are ${formatDistance(distance)} from the room.`,
@@ -158,7 +164,7 @@ export function SessionDetailsScreen({ route, navigation }: Props) {
       const result = await scheduleSessionReminder({
         sessionId: session.id,
         sessionTitle: session.title,
-        locationName: session.location_name,
+        locationName: session.location,
         room: session.room,
         scheduleStart: session.schedule_start,
       });
@@ -253,7 +259,7 @@ export function SessionDetailsScreen({ route, navigation }: Props) {
           </View>
           <View style={styles.infoBody}>
             <Text style={styles.infoLabel}>LOCATION</Text>
-            <Text style={styles.infoValue}>{session.location_name}</Text>
+            <Text style={styles.infoValue}>{session.location}</Text>
             <Text style={styles.infoSub}>
               {session.room} · Check-in within {CHECK_IN_RADIUS_METERS} m
             </Text>
@@ -317,7 +323,7 @@ export function SessionDetailsScreen({ route, navigation }: Props) {
             </View>
             <View style={styles.bookingLine}>
               <Text style={styles.bookingLabel}>Student ID</Text>
-              <Text style={styles.bookingValue}>{booking.student_number}</Text>
+              <Text style={styles.bookingValue}>{booking.student_id}</Text>
             </View>
             <View style={styles.bookingLine}>
               <Text style={styles.bookingLabel}>Topic</Text>
@@ -343,7 +349,7 @@ export function SessionDetailsScreen({ route, navigation }: Props) {
                 />
                 <Text style={styles.checkInHint}>
                   Allow location access. Check-in works when you are within{' '}
-                  {CHECK_IN_RADIUS_METERS} m of {session.location_name}, {session.room}.
+                  {CHECK_IN_RADIUS_METERS} m of {session.location}, {session.room}.
                 </Text>
               </>
             )}

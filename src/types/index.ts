@@ -20,16 +20,19 @@ export interface TutoringSession {
   description: string;
   tutor_id: string | null;
   tutor_name: string;
+  tutor_email: string | null;
   tutor_department: string | null;
   tutor_rating: number;
   schedule_start: string;
   schedule_end: string;
-  location_name: string;
+  location: string;
   room: string;
   latitude: number;
   longitude: number;
   capacity: number;
   enrolled: number;
+  /** Seats left (capacity - enrolled). Computed by the database. */
+  available_slots?: number;
   created_at: string;
 }
 
@@ -40,7 +43,7 @@ export interface Booking {
   user_id: string;
   session_id: string;
   /** School-issued student ID number typed by the student in the booking form. */
-  student_number: string;
+  student_id: string;
   topic: string;
   status: BookingStatus;
   checked_in_at: string | null;
@@ -54,8 +57,8 @@ export interface Profile {
   id: string;
   email: string;
   full_name: string;
-  student_number: string;
-  program: string;
+  student_id: string;
+  course: string;
   year_level: number;
   avatar_url: string | null;
   created_at: string;
@@ -90,8 +93,8 @@ export interface CreateBookingInput {
 
 export interface ProfileUpdateInput {
   full_name: string;
-  student_number: string;
-  program: string;
+  student_id: string;
+  course: string;
   year_level: number;
   avatar_url: string | null;
 }

@@ -21,6 +21,7 @@ import { useAuth, usingLiveBackend } from '../hooks/useAuth';
 import { useProfile, useUpdateProfile } from '../hooks/useProfile';
 import type { MainStackParamList, MainTabParamList } from '../navigation/types';
 import { getErrorMessage } from '../services/errors';
+import { uploadAvatar } from '../services/profileService';
 import { colors, radius, shadows, spacing, typography } from '../theme';
 import { confirmAction } from '../utils/confirm';
 import {
@@ -51,6 +52,7 @@ export function ProfileScreen(_props: Props) {
   const [program, setProgram] = useState('');
   const [yearLevel, setYearLevel] = useState('');
   const [avatarUri, setAvatarUri] = useState<string | null>(null);
+  const [pendingAvatarBase64, setPendingAvatarBase64] = useState<string | null>(null);
   const [errors, setErrors] = useState<FormErrors<ProfileFormValues>>({});
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [picking, setPicking] = useState<'gallery' | 'camera' | null>(null);
@@ -59,8 +61,8 @@ export function ProfileScreen(_props: Props) {
   useEffect(() => {
     if (!profile) return;
     setFullName(profile.full_name);
-    setStudentNumber(profile.student_number);
-    setProgram(profile.program);
+    setStudentNumber(profile.student_id);
+    setProgram(profile.course);
     setYearLevel(String(profile.year_level));
     setAvatarUri(profile.avatar_url);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -69,6 +71,7 @@ export function ProfileScreen(_props: Props) {
   const applyPickedImage = (asset: ImagePicker.ImagePickerAsset) => {
     const dataUri = asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : asset.uri;
     setAvatarUri(dataUri);
+    setPendingAvatarBase64(asset.base64 ?? null);
     setFeedback({
       tone: 'success',
       text: 'Photo selected. Press "Save changes" to keep it on your profile.',
@@ -147,12 +150,19 @@ export function ProfileScreen(_props: Props) {
     if (hasErrors(nextErrors)) return;
 
     try {
+      // New photos are uploaded to Supabase Storage before the profile is saved.
+      let avatarUrl = avatarUri;
+      if (pendingAvatarBase64 && user) {
+        avatarUrl = await uploadAvatar(user.id, pendingAvatarBase64);
+        setAvatarUri(avatarUrl);
+        setPendingAvatarBase64(null);
+      }
       await updateProfile.mutateAsync({
         full_name: values.fullName.trim(),
-        student_number: values.studentNumber.trim(),
-        program: values.program.trim(),
+        student_id: values.studentNumber.trim(),
+        course: values.program.trim(),
         year_level: Number(values.yearLevel),
-        avatar_url: avatarUri,
+        avatar_url: avatarUrl,
       });
       setFeedback({ tone: 'success', text: 'Profile saved successfully.' });
     } catch (error) {

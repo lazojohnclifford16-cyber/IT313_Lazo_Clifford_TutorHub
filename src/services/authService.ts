@@ -37,8 +37,8 @@ export async function signUp(input: RegisterInput): Promise<AuthUser> {
     options: {
       data: {
         full_name: input.fullName.trim(),
-        student_number: input.studentNumber.trim(),
-        program: input.program.trim(),
+        student_id: input.studentNumber.trim(),
+        course: input.program.trim(),
         year_level: input.yearLevel,
       },
     },

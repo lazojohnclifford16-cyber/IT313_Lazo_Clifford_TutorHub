@@ -51,7 +51,7 @@ function BookingCardComponent({
           <View style={styles.infoRow}>
             <Ionicons name="location-outline" size={15} color={colors.primary} />
             <Text style={styles.infoText}>
-              {session.location_name} · {session.room}
+              {session.location} · {session.room}
             </Text>
           </View>
         </>
@@ -60,7 +60,7 @@ function BookingCardComponent({
       <View style={styles.detailsBox}>
         <View style={styles.detailLine}>
           <Text style={styles.detailLabel}>Student ID</Text>
-          <Text style={styles.detailValue}>{booking.student_number}</Text>
+          <Text style={styles.detailValue}>{booking.student_id}</Text>
         </View>
         <View style={styles.detailLine}>
           <Text style={styles.detailLabel}>Topic</Text>

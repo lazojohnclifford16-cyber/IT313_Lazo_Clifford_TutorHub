@@ -61,7 +61,7 @@ function SessionCardComponent({ session, onPress, isBooked = false }: SessionCar
         <View style={styles.metaRow}>
           <Ionicons name="location-outline" size={15} color={colors.primary} />
           <Text style={styles.metaText} numberOfLines={1}>
-            {session.location_name} · {session.room}
+            {session.location} · {session.room}
           </Text>
         </View>
       </View>

@@ -1,7 +1,11 @@
 import type { Profile, ProfileUpdateInput } from '../types';
+import { base64ToUint8Array } from '../utils/base64';
 import { ServiceError } from './errors';
 import { demoGetProfile, demoUpdateProfile } from './localStore';
 import { supabase } from './supabase';
+
+/** Public Supabase Storage bucket that holds student profile photos. */
+export const AVATAR_BUCKET = 'avatars';
 
 export async function getProfile(userId: string): Promise<Profile> {
   if (!supabase) {
@@ -25,8 +29,8 @@ export async function getProfile(userId: string): Promise<Profile> {
         id: userId,
         email: authData.user?.email ?? '',
         full_name: String(meta.full_name ?? 'Student'),
-        student_number: String(meta.student_number ?? ''),
-        program: String(meta.program ?? ''),
+        student_id: String(meta.student_id ?? ''),
+        course: String(meta.course ?? ''),
         year_level: Number(meta.year_level ?? 1),
         avatar_url: null,
       })
@@ -60,4 +64,37 @@ export async function updateProfile(
     throw new ServiceError('UNKNOWN', error?.message ?? 'Could not save your profile.');
   }
   return data as Profile;
+}
+
+/**
+ * Uploads a profile photo (base64 JPEG from Expo Image Picker) to the public
+ * `avatars` Storage bucket under the student's own folder, then returns the
+ * public URL to save in profiles.avatar_url.
+ *
+ * In demo mode (no Supabase) the image stays on the device as a data URL.
+ */
+export async function uploadAvatar(userId: string, base64: string): Promise<string> {
+  if (!supabase) {
+    return `data:image/jpeg;base64,${base64}`;
+  }
+
+  const bytes = base64ToUint8Array(base64);
+  const path = `${userId}/avatar-${Date.now()}.jpg`;
+
+  const { error } = await supabase.storage.from(AVATAR_BUCKET).upload(path, bytes, {
+    contentType: 'image/jpeg',
+    upsert: true,
+  });
+  if (error) {
+    throw new ServiceError(
+      'UNKNOWN',
+      `Could not upload your photo. Make sure the "avatars" bucket exists and is public. (${error.message})`,
+    );
+  }
+
+  const { data } = supabase.storage.from(AVATAR_BUCKET).getPublicUrl(path);
+  if (!data?.publicUrl) {
+    throw new ServiceError('UNKNOWN', 'Could not get the URL of the uploaded photo.');
+  }
+  return data.publicUrl;
 }

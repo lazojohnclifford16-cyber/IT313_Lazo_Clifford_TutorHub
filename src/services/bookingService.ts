@@ -1,5 +1,4 @@
 import type { Booking, CreateBookingInput, TutoringSession } from '../types';
-import { findScheduleConflict } from '../utils/scheduleConflict';
 import { ServiceError } from './errors';
 import {
   demoCancelBooking,
@@ -19,6 +18,58 @@ function mapBookingRow(row: Record<string, unknown>): Booking {
   };
 }
 
+/**
+ * Converts errors raised by the PostgreSQL booking functions into friendly
+ * ServiceError objects. The SQL functions raise messages like
+ * "DUPLICATE_BOOKING: ..." so the app can show the right message.
+ */
+function mapBookingRpcError(message: string): ServiceError {
+  if (message.includes('DUPLICATE_BOOKING')) {
+    return new ServiceError(
+      'DUPLICATE_BOOKING',
+      'You already have a confirmed booking for this session.',
+    );
+  }
+  if (message.includes('SCHEDULE_CONFLICT')) {
+    const title = /for "([^"]+)"/.exec(message)?.[1];
+    return new ServiceError(
+      'SCHEDULE_CONFLICT',
+      title
+        ? `This session overlaps with your booking for "${title}".`
+        : 'This session overlaps with another confirmed booking of yours.',
+    );
+  }
+  if (message.includes('SESSION_FULL')) {
+    return new ServiceError('SESSION_FULL', 'This session is already full.');
+  }
+  if (message.includes('SESSION_ENDED')) {
+    return new ServiceError('SESSION_ENDED', 'This session has already ended.');
+  }
+  if (message.includes('SESSION_NOT_FOUND')) {
+    return new ServiceError('NOT_FOUND', 'This tutoring session no longer exists.');
+  }
+  if (message.includes('TOO_FAR')) {
+    const detail = message.split('TOO_FAR:')[1]?.trim();
+    return new ServiceError(
+      'TOO_FAR',
+      detail || 'You must be within 200 m of the tutoring room to check in.',
+    );
+  }
+  if (message.includes('INVALID_STATUS')) {
+    return new ServiceError(
+      'INVALID_STATUS',
+      'Check-in is only available for confirmed bookings.',
+    );
+  }
+  if (message.includes('NOT_AUTHENTICATED')) {
+    return new ServiceError('NOT_AUTHENTICATED', 'Please log in again.');
+  }
+  if (message.includes('VALIDATION')) {
+    return new ServiceError('VALIDATION', message.split('VALIDATION:')[1]?.trim() ?? message);
+  }
+  return new ServiceError('UNKNOWN', message);
+}
+
 export async function listBookings(userId: string): Promise<Booking[]> {
   if (!supabase) {
     return demoListBookings(userId);
@@ -34,60 +85,38 @@ export async function listBookings(userId: string): Promise<Booking[]> {
   return (data ?? []).map((row) => mapBookingRow(row as Record<string, unknown>));
 }
 
+/**
+ * Creates a booking through the `book_session` PostgreSQL function. The
+ * function locks the session row and checks duplicate bookings, schedule
+ * conflicts, session end time and seat availability in one transaction, so
+ * two students cannot take the same last seat.
+ */
 export async function createBooking(input: CreateBookingInput): Promise<Booking> {
   if (!supabase) {
     return demoCreateBooking(input);
   }
 
-  // Re-read the session so capacity checks use the latest values from the database.
-  const { data: sessionData, error: sessionError } = await supabase
-    .from('tutoring_sessions')
-    .select('*')
-    .eq('id', input.session.id)
-    .single();
+  const { data: rpcData, error } = await supabase.rpc('book_session', {
+    p_session_id: input.session.id,
+    p_student_id: input.studentNumber.trim(),
+    p_topic: input.topic.trim(),
+  });
 
-  if (sessionError || !sessionData) {
-    throw new ServiceError('NOT_FOUND', 'This tutoring session no longer exists.');
-  }
-  const session = sessionData as TutoringSession;
+  if (error) throw mapBookingRpcError(error.message);
 
-  const existing = await listBookings(input.userId);
-  const duplicate = existing.find(
-    (booking) => booking.session_id === session.id && booking.status === 'confirmed',
-  );
-  if (duplicate) {
-    throw new ServiceError('DUPLICATE_BOOKING', 'You already have a confirmed booking for this session.');
+  const created = (Array.isArray(rpcData) ? rpcData[0] : rpcData) as { id?: string } | null;
+  if (!created?.id) {
+    throw new ServiceError('UNKNOWN', 'The booking was not confirmed by the server.');
   }
 
-  const conflict = findScheduleConflict(session, existing);
-  if (conflict) {
-    throw new ServiceError(
-      'SCHEDULE_CONFLICT',
-      `This session overlaps with your booking for "${conflict.sessionTitle}".`,
-    );
-  }
-
-  if (session.enrolled >= session.capacity) {
-    throw new ServiceError('SESSION_FULL', 'This session is already full.');
-  }
-
-  const { data, error } = await supabase
+  const { data, error: fetchError } = await supabase
     .from('bookings')
-    .insert({
-      user_id: input.userId,
-      session_id: session.id,
-      student_number: input.studentNumber.trim(),
-      topic: input.topic.trim(),
-      status: 'confirmed',
-    })
     .select(BOOKING_SELECT)
+    .eq('id', created.id)
     .single();
 
-  if (error) {
-    if (error.code === '23505') {
-      throw new ServiceError('DUPLICATE_BOOKING', 'You already have a confirmed booking for this session.');
-    }
-    throw new ServiceError('UNKNOWN', error.message);
+  if (fetchError || !data) {
+    throw new ServiceError('UNKNOWN', 'Booking saved, but it could not be loaded. Refresh My Bookings.');
   }
   return mapBookingRow(data as Record<string, unknown>);
 }
@@ -112,22 +141,44 @@ export async function cancelBooking(bookingId: string, userId: string): Promise<
   return mapBookingRow(data as Record<string, unknown>);
 }
 
-export async function checkInBooking(bookingId: string, userId: string): Promise<Booking> {
+export interface CheckInInput {
+  bookingId: string;
+  userId: string;
+  latitude: number;
+  longitude: number;
+}
+
+/**
+ * Checks the student in through the `check_in_booking` PostgreSQL function.
+ * The database verifies the 200 m radius and records checked_in_at. Success
+ * is reported only after the database returns the updated booking.
+ */
+export async function checkInBooking(input: CheckInInput): Promise<Booking> {
   if (!supabase) {
-    return demoCheckInBooking(bookingId, userId);
+    return demoCheckInBooking(input.bookingId, input.userId);
   }
 
-  const { data, error } = await supabase
+  const { data: rpcData, error } = await supabase.rpc('check_in_booking', {
+    p_booking_id: input.bookingId,
+    p_latitude: input.latitude,
+    p_longitude: input.longitude,
+  });
+
+  if (error) throw mapBookingRpcError(error.message);
+
+  const updated = (Array.isArray(rpcData) ? rpcData[0] : rpcData) as { id?: string } | null;
+  if (!updated?.id) {
+    throw new ServiceError('UNKNOWN', 'Check-in was not confirmed by the server.');
+  }
+
+  const { data, error: fetchError } = await supabase
     .from('bookings')
-    .update({ checked_in_at: new Date().toISOString() })
-    .eq('id', bookingId)
-    .eq('user_id', userId)
-    .eq('status', 'confirmed')
     .select(BOOKING_SELECT)
+    .eq('id', updated.id)
     .single();
 
-  if (error || !data) {
-    throw new ServiceError('INVALID_STATUS', 'Check-in is only available for confirmed bookings.');
+  if (fetchError || !data) {
+    throw new ServiceError('UNKNOWN', 'Check-in saved, but it could not be loaded. Refresh the session.');
   }
   return mapBookingRow(data as Record<string, unknown>);
 }

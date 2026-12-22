@@ -17,7 +17,7 @@ export function useSessions() {
 }
 
 /** Loads one session. Uses the list cache as instant placeholder data when available. */
-export function useSession(sessionId: string) {
+export function useSessionDetails(sessionId: string) {
   const queryClient = useQueryClient();
   const cached = queryClient
     .getQueryData<TutoringSession[]>(sessionKeys.all)
@@ -31,3 +31,6 @@ export function useSession(sessionId: string) {
     staleTime: 30_000,
   });
 }
+
+/** Short alias kept for existing screens. */
+export const useSession = useSessionDetails;
